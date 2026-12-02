@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#071d36">
+<title>Sky Raft: Island Empire</title>
+<style>
+  :root{--glass:rgba(7,24,43,.78);--line:rgba(167,224,255,.24);--cyan:#64e6ff;--gold:#ffd36a}
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071d36;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:#fff;touch-action:none}
+  canvas{display:block}
+  #game{position:fixed;inset:0}
+  #hud{position:fixed;inset:0;pointer-events:none}
+  .topbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:9px;align-items:center;max-width:calc(100vw - 20px)}
+  .brand,.resource,.hint,.panel{background:var(--glass);border:1px solid var(--line);box-shadow:0 8px 28px #00101f66;backdrop-filter:blur(12px);border-radius:15px}
+  .brand{padding:9px 14px;white-space:nowrap;font-weight:900;letter-spacing:.4px;color:#eafaff}
+  .brand span{color:var(--cyan)}
+  .resource{padding:8px 12px;display:flex;align-items:center;gap:7px;min-width:82px;justify-content:center;font-weight:800}
+  .resource b{font-size:15px}.resource small{opacity:.7;font-size:10px;display:block}
+  .icon{font-size:19px}
+  #help{position:absolute;top:78px;right:14px;max-width:245px;padding:10px 13px;font-size:12px;line-height:1.65;color:#d8f5ff}
+  #buildInfo{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);padding:10px 15px;font-size:12px;color:#dff8ff;text-align:center;white-space:nowrap}
+  #buildInfo strong{color:var(--gold)}
+  #toast{position:absolute;top:125px;left:50%;transform:translate(-50%,-10px);padding:9px 15px;border-radius:12px;background:#082943eF;border:1px solid #64e6ff66;color:#fff;font-weight:700;opacity:0;transition:.25s;white-space:nowrap}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  #joystick{display:none;position:absolute;bottom:35px;left:28px;width:132px;height:132px;border-radius:50%;background:#d8f7ff18;border:2px solid #d8f7ff55;pointer-events:auto;touch-action:none}
+  #stick{position:absolute;width:54px;height:54px;left:37px;top:37px;border-radius:50%;background:linear-gradient(145deg,#a7f4ff,#36a8d8);box-shadow:0 4px 20px #001a2e99;border:2px solid #e5fbff}
+  #interact{display:none;position:absolute;bottom:55px;right:28px;width:76px;height:76px;border-radius:50%;border:2px solid #fff8;background:linear-gradient(145deg,#ffc95b,#e58c28);color:#432300;font-weight:900;pointer-events:auto;box-shadow:0 8px 22px #00101f88}
+  #interact:active{transform:scale(.94)}
+  @media (pointer:coarse),(max-width:760px){
+    #joystick{display:block}#interact{display:block}#help{top:auto;bottom:185px;right:12px;max-width:190px;font-size:10px}
+    .topbar{top:9px;gap:5px;flex-wrap:wrap;justify-content:center;width:calc(100% - 12px)}
+    .brand{font-size:12px;padding:7px 9px}.resource{min-width:65px;padding:6px 8px}.resource b{font-size:13px}.icon{font-size:16px}
+    #buildInfo{bottom:10px;font-size:10px;max-width:90vw;white-space:normal}
+  }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+  <div class="topbar">
+    <div class="brand">SKY RAFT <span>• ISLAND EMPIRE</span></div>
+    <div class="resource"><span class="icon">🪵</span><div><b id="wood">0</b><small>WOOD</small></div></div>
+    <div class="resource"><span class="icon">🔩</span><div><b id="iron">0</b><small>IRON</small></div></div>
+    <div class="resource"><span class="icon">🪙</span><div><b id="gold">0</b><small>GOLD</small></div></div>
+  </div>
+  <div id="help" class="panel">حرّك الطوافة لجمع الموارد العائمة.<br>اقترب من مربع البناء أو اضغط عليه لتوسيع الجزيرة.<br><b>كمبيوتر:</b> WASD / الأسهم أو اسحب بالماوس.</div>
+  <div id="toast"></div>
+  <div id="buildInfo" class="panel">البناء التالي: <strong>خشب × 3</strong> + حديد × 1 — اقترب من مربع شفاف</div>
+  <div id="joystick"><div id="stick"></div></div>
+  <button id="interact" type="button">BUILD</button>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+(() => {
+'use strict';
+const container = document.getElementById('game');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x79c9ed);
+scene.fog = new THREE.Fog(0x79c9ed, 24, 78);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, .1, 180);
+camera.position.set(10,13,15);
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+container.appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(0xd8f5ff,0x28617d,2.0); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1c8,3.0);
+sun.position.set(-12,20,9); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.left=-25;sun.shadow.camera.right=25;sun.shadow.camera.top=25;sun.shadow.camera.bottom=-25;
+sun.shadow.bias=-0.0003;scene.add(sun);
+
+const mat=(color,roughness=.78,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+const waterMat=new THREE.MeshStandardMaterial({color:0x087eae,roughness:.34,metalness:.16,transparent:true,opacity:.96});
+const oceanGeo=new THREE.PlaneGeometry(180,180,100,100); oceanGeo.rotateX(-Math.PI/2);
+const ocean=new THREE.Mesh(oceanGeo,waterMat);ocean.receiveShadow=true;scene.add(ocean);
+const waterPositions=oceanGeo.attributes.position;
+const waterBase=new Float32Array(waterPositions.count*3);
+for(let i=0;i<waterPositions.count;i++){waterBase[i*3]=waterPositions.getX(i);waterBase[i*3+1]=waterPositions.getY(i);waterBase[i*3+2]=waterPositions.getZ(i);}
+
+const raftRoot=new THREE.Group();scene.add(raftRoot);
+const raftTiles=new Map();
+const tileGroup=new THREE.Group();raftRoot.add(tileGroup);
+const woodMat=mat(0x9b5e32),woodLight=mat(0xc88a4b),woodDark=mat(0x694027),ironMat=mat(0x879da8,.38,.65);
+const tileGeo=new THREE.BoxGeometry(1.92,.28,1.92);
+function addTile(x,z,kind='wood',animate=false){
+  const g=new THREE.Group();g.position.set(x,0,z);
+  const base=new THREE.Mesh(tileGeo,kind==='iron'?ironMat:woodMat);base.castShadow=true;base.receiveShadow=true;g.add(base);
+  const plankMat=kind==='iron'?mat(0xb8cbd2,.4,.55):woodLight;
+  for(let i=-1;i<=1;i++){
+    const plank=new THREE.Mesh(new THREE.BoxGeometry(.055,.29,1.82),plankMat);
+    plank.position.set(i*.59,.015,0);plank.castShadow=true;g.add(plank);
+  }
+  const nailMat=mat(0x394c58,.35,.7);
+  for(const sx of [-.82,.82])for(const sz of [-.82,.82]){
+    const nail=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.025,8),nailMat);
+    nail.rotation.x=Math.PI/2;nail.position.set(sx,.16,sz);g.add(nail);
+  }
+  if(animate){g.scale.setScalar(.08);g.userData.pop=true;g.userData.start=performance.now();}
+  tileGroup.add(g);raftTiles.set(`${x},${z}`,g);return g;
+}
+for(let x=-1;x<=0;x++)for(let z=-1;z<=0;z++)addTile(x,z);
+
+const captain=new THREE.Group();raftRoot.add(captain);captain.position.set(-.5,.36,-.5);
+const skin=mat(0xffc58c),shirt=mat(0x1d6f91),pants=mat(0x253c5d),hatMat=mat(0x4c2b1d);
+function box(parent,w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+const body=box(captain,.42,.55,.3,shirt,0,.62,0);
+box(captain,.34,.38,.28,pants,0,.17,0);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.22,16,12),skin);head.position.set(0,1.08,0);head.castShadow=true;captain.add(head);
+const hat=box(captain,.48,.12,.42,hatMat,0,1.31,0);
+const brim=box(captain,.58,.045,.5,woodDark,0,1.25,0);
+const nose=box(captain,.1,.09,.09,skin,0,1.05,.2);
+const eyeMat=mat(0x17202a);
+for(const x of [-.075,.075]){const e=new THREE.Mesh(new THREE.SphereGeometry(.025,8,8),eyeMat);e.position.set(x,1.12,.19);captain.add(e);}
+
+const resources={wood:0,iron:0,gold:0};
+const resourceMeshes=[];
+const resourceMats={wood:woodLight,iron:ironMat,gold:mat(0xffc83d,.28,.65)};
+function makeResource(type,x,z){
+  const g=new THREE.Group();g.position.set(x,0,z);g.userData={type,phase:Math.random()*6.28,homeY:0};
+  if(type==='wood'){
+    const log=new THREE.Mesh(new THREE.CylinderGeometry(.19,.19,1.55,10),woodMat);
+    log.rotation.z=Math.PI/2;log.position.y=.28;log.castShadow=true;g.add(log);
+    const endMat=mat(0xd5a16a);for(const xx of [-.78,.78]){const e=new THREE.Mesh(new THREE.CircleGeometry(.16,10),endMat);e.rotation.y=Math.PI/2;e.position.set(xx,.28,0);g.add(e);}
+  }else if(type==='iron'){
+    const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.65,12),mat(0x627f91,.4,.62));barrel.position.y=.38;barrel.castShadow=true;g.add(barrel);
+    for(const y of [.18,.57]){const ring=new THREE.Mesh(new THREE.TorusGeometry(.34,.035,6,16),mat(0xb6c8ce,.35,.7));ring.rotation.x=Math.PI/2;ring.position.y=y;g.add(ring);}
+  }else{
+    const chest=box(g,.72,.48,.48,mat(0x8a4b20),0,.32,0);
+    const lid=new THREE.Mesh(new THREE.BoxGeometry(.76,.18,.52),resourceMats.gold);lid.position.set(0,.62,0);lid.castShadow=true;g.add(lid);
+    const band=box(g,.12,.51,.51,resourceMats.gold,0,.35,0);
+  }
+  scene.add(g);resourceMeshes.push(g);return g;
+}
+function spawnResources(){
+  const types=['wood','wood','iron','gold'];
+  for(let i=0;i<34;i++){
+    const a=Math.random()*Math.PI*2,r=7+Math.random()*23;
+    makeResource(types[Math.floor(Math.random()*types.length)],Math.cos(a)*r,Math.sin(a)*r);
+  }
+}
+spawnResources();
+
+const slotGroup=new THREE.Group();raftRoot.add(slotGroup);
+const slotMat=new THREE.MeshBasicMaterial({color:0x70f1ff,transparent:true,opacity:.2,side:THREE.DoubleSide,depthWrite:false});
+const slotEdgeMat=new THREE.LineBasicMaterial({color:0x9df5ff,transparent:true,opacity:.9});
+const slots=[];
+function refreshSlots(){
+  slotGroup.clear();slots.length=0;
+  const coords=[];
+  for(let x=-5;x<=4;x++)for(let z=-5;z<=4;z++){
+    if(raftTiles.has(`${x},${z}`))continue;
+    const neighbors=[[1,0],[-1,0],[0,1],[0,-1]];
+    if(neighbors.some(([dx,dz])=>raftTiles.has(`${x+dx},${z+dz}`)))coords.push([x,z]);
+  }
+  for(const [x,z] of coords){
+    const group=new THREE.Group();group.position.set(x,0,z);
+    const plane=new THREE.Mesh(new THREE.PlaneGeometry(1.78,1.78),slotMat);plane.rotation.x=-Math.PI/2;plane.position.y=.03;group.add(plane);
+    const points=[new THREE.Vector3(-.88,.055,-.88),new THREE.Vector3(.88,.055,-.88),new THREE.Vector3(.88,.055,.88),new THREE.Vector3(-.88,.055,.88),new THREE.Vector3(-.88,.055,-.88)];
+    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),slotEdgeMat);group.add(line);
+    group.userData={x,z};slotGroup.add(group);slots.push(group);
+  }
+}
+refreshSlots();
+
+const particles=[];
+function splash(position){
+  for(let i=0;i<9;i++){
+    const p=new THREE.Mesh(new THREE.SphereGeometry(.045,6,5),mat(0xb9f8ff,.3));
+    p.position.copy(position);p.position.y=.22;scene.add(p);
+    p.userData={v:new THREE.Vector3((Math.random()-.5)*.11,Math.random()*.12,(Math.random()-.5)*.11),life:1};particles.push(p);
+  }
+}
+let toastTimer=0;
+function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');toastTimer=2.0;}
+function updateHud(){
+  for(const k of Object.keys(resources))document.getElementById(k).textContent=resources[k];
+}
+const costs={wood:3,iron:1,gold:0};
+function canBuild(){return resources.wood>=costs.wood&&resources.iron>=costs.iron;}
+function buildAt(slot){
+  const {x,z}=slot.userData;
+  if(!canBuild()){toast('تحتاج إلى 3 خشب + 1 حديد للبناء');return false;}
+  resources.wood-=3;resources.iron-=1;
+  addTile(x,z,'wood',true);refreshSlots();updateHud();splash(new THREE.Vector3(x,0,z));
+  toast('تم توسيع الجزيرة!');return true;
+}
+function nearestSlot(){
+  let best=null,dist=Infinity;
+  for(const s of slots){const d=Math.hypot(s.userData.x-raftRoot.position.x,s.userData.z-raftRoot.position.z);if(d<dist){dist=d;best=s;}}
+  return {slot:best,dist};
+}
+const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
+function tryBuildAtPointer(ev){
+  pointer.x=ev.clientX/innerWidth*2-1;pointer.y=-(ev.clientY/innerHeight)*2+1;
+  raycaster.setFromCamera(pointer,camera);
+  const hits=raycaster.intersectObjects(slotGroup.children,true);
+  if(hits.length){let obj=hits[0].object;while(obj.parent&&obj.parent!==slotGroup)obj=obj.parent;if(obj.userData.x!==undefined)buildAt(obj);}
+}
+
+let inputX=0,inputZ=0;const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let dragging=false,lastPointer=null;
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'){dragging=true;lastPointer={x:e.clientX,y:e.clientY};}});
+addEventListener('pointerup',()=>{dragging=false;lastPointer=null;});
+addEventListener('pointermove',e=>{if(dragging&&lastPointer){inputX+=(e.clientX-lastPointer.x)*.012;inputZ+=(e.clientY-lastPointer.y)*.012;lastPointer={x:e.clientX,y:e.clientY};}});
+renderer.domElement.addEventListener('click',e=>{if(e.pointerType==='mouse')tryBuildAtPointer(e);});
+
+const joystick=document.getElementById('joystick'),stick=document.getElementById('stick');
+let joyActive=false,joyId=null,joy={x:0,y:0};
+function joyMove(e){
+  const r=joystick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+  let dx=e.clientX-cx,dy=e.clientY-cy;const len=Math.hypot(dx,dy),max=43;
+  if(len>max){dx=dx/len*max;dy=dy/len*max;}
+  stick.style.transform=`translate(${dx}px,${dy}px)`;joy.x=dx/max;joy.y=dy/max;
+}
+joystick.addEventListener('pointerdown',e=>{joyActive=true;joyId=e.pointerId;joystick.setPointerCapture(joyId);joyMove(e);});
+joystick.addEventListener('pointermove',e=>{if(joyActive&&e.pointerId===joyId)joyMove(e);});
+function joyEnd(){joyActive=false;joy={x:0,y:0};stick.style.transform='translate(0,0)';}
+joystick.addEventListener('pointerup',joyEnd);joystick.addEventListener('pointercancel',joyEnd);
+document.getElementById('interact').addEventListener('click',()=>{const n=nearestSlot();if(n.slot&&n.dist<7)buildAt(n.slot);else toast('اقترب من مربع البناء أولاً');});
+
+const clock=new THREE.Clock();
+let elapsed=0,collectCooldown=0;
+const tempV=new THREE.Vector3();
+function updateWater(t){
+  for(let i=0;i<waterPositions.count;i++){
+    const x=waterBase[i*3],z=waterBase[i*3+2];
+    const y=Math.sin(x*.22+t*1.15)*.105+Math.cos(z*.25-t*.9)*.09+Math.sin((x+z)*.12+t*.7)*.045;
+    waterPositions.setY(i,y);
+  }
+  waterPositions.needsUpdate=true;oceanGeo.computeVertexNormals();
+}
+function updateResources(t,dt){
+  collectCooldown=Math.max(0,collectCooldown-dt);
+  for(let i=resourceMeshes.length-1;i>=0;i--){
+    const r=resourceMeshes[i],d=r.userData;
+    r.position.y=.16+Math.sin(t*1.7+d.phase)*.11;
+    r.rotation.z=Math.sin(t*.8+d.phase)*.07;
+    r.rotation.y+=dt*.18;
+    const dx=raftRoot.position.x-r.position.x,dz=raftRoot.position.z-r.position.z,dist=Math.hypot(dx,dz);
+    if(dist<4.4){const pull=Math.min(1,dt*2.6);r.position.x+=dx*pull;r.position.z+=dz*pull;}
+    if(dist<1.45&&collectCooldown<=0){
+      resources[d.type]++;updateHud();splash(r.position);
+      scene.remove(r);resourceMeshes.splice(i,1);collectCooldown=.08;
+      toast(d.type==='wood'?'جمعت خشباً':d.type==='iron'?'جمعت حديداً':'وجدت صندوق ذهب!');
+      if(resourceMeshes.length<18){const a=Math.random()*Math.PI*2,rad=18+Math.random()*12;makeResource(['wood','wood','iron','gold'][Math.floor(Math.random()*4)],raftRoot.position.x+Math.cos(a)*rad,raftRoot.position.z+Math.sin(a)*rad);}
+    }
+  }
+}
+function updateSlots(t){
+  const n=nearestSlot();
+  slots.forEach(s=>{const active=s===n.slot&&n.dist<7;s.children[0].material=slotMat;s.children[0].material.opacity=active?.42:.16;s.position.y=.04+Math.sin(t*2+s.userData.x)*.025;});
+  if(n.slot&&n.dist<2.15&&canBuild())buildAt(n.slot);
+}
+function updateParticles(dt){
+  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.userData.life-=dt*1.6;p.position.addScaledVector(p.userData.v,dt*10);p.userData.v.y-=dt*.28;p.scale.setScalar(Math.max(.01,p.userData.life));if(p.userData.life<=0){scene.remove(p);particles.splice(i,1);}}
+}
+function animateTiles(now){
+  raftTiles.forEach(g=>{if(g.userData.pop){const k=Math.min(1,(now-g.userData.start)/360);const s=1-Math.pow(1-k,3);g.scale.setScalar(.08+.92*s);if(k>=1)g.userData.pop=false;}});
+}
+function updateCamera(dt){
+  const target=new THREE.Vector3(raftRoot.position.x,0,raftRoot.position.z);
+  const desired=new THREE.Vector3(target.x+10,12.5,target.z+13);
+  camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(target.x,0,target.z);
+}
+function update(t,dt){
+  const forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y;
+  const side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x;
+  const len=Math.hypot(side,forward);let sx=side,sz=forward;if(len>1){sx/=len;sz/=len;}
+  raftRoot.position.x+=sx*dt*5.2;raftRoot.position.z+=sz*dt*5.2;
+  raftRoot.position.x=THREE.MathUtils.clamp(raftRoot.position.x,-45,45);raftRoot.position.z=THREE.MathUtils.clamp(raftRoot.position.z,-45,45);
+  raftRoot.position.y=.17+Math.sin(t*1.5)*.09;
+  raftRoot.rotation.z=-sx*.055+Math.sin(t*1.1)*.012;
+  raftRoot.rotation.x=sz*.045+Math.cos(t*1.3)*.012;
+  captain.rotation.y=Math.atan2(sx,sz||.001);
+  captain.position.y=.36+Math.sin(t*2.2)*.035;
+  updateWater(t);updateResources(t,dt);updateSlots(t);updateParticles(dt);animateTiles(performance.now());updateCamera(dt);
+  if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)document.getElementById('toast').classList.remove('show');}
+}
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),.04);elapsed+=dt;
+  update(elapsed,dt);renderer.render(scene,camera);
+}
+loop();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+});
+updateHud();
+})();
+</script>
+</body>
+</html>
